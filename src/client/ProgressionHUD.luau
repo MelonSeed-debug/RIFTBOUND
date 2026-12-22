@@ -136,11 +136,17 @@ function HUD.Init(player, gui)
 			status.TextColor3 = Color3.fromRGB(255, 231, 212)
 			loadNote.Text = "SESSION ONLY  •  CHANGES WILL NOT SAVE"
 			loadNote.TextColor3 = Color3.fromRGB(255, 198, 155)
+		elseif mode == "Retrying" then
+			status.Text = "RETRYING"
+			status.BackgroundColor3 = Color3.fromRGB(75, 56, 36)
+			status.TextColor3 = Deco.PaleGold
+			loadNote.Text = "SAVE FAILED  •  RETRYING AUTOMATICALLY"
+			loadNote.TextColor3 = Deco.Muted
 		else
-			status.Text = "SAVED"
+			status.Text = "CONNECTED"
 			status.BackgroundColor3 = Color3.fromRGB(36, 91, 73)
 			status.TextColor3 = Color3.fromRGB(171, 255, 209)
-			loadNote.Text = "PROFILE CONNECTED  •  PROGRESS PERSISTS"
+			loadNote.Text = "PROFILE CONNECTED  •  AUTOSAVE ENABLED"
 			loadNote.TextColor3 = Deco.Muted
 		end
 		local ratio = atCap and 1 or (required > 0 and math.clamp(xp / required, 0, 1) or 0)

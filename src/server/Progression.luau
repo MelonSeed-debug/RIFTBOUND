@@ -177,8 +177,7 @@ local function load(player, p)
 			if amount > 0 then p.inventory[itemId] = amount end
 		end
 		local gear = typeof(saved.equippedGear) == "string" and saved.equippedGear or ""
-		p.equippedGear = items.Items[gear] and items.Items[gear].Kind == "Gear"
-			and (p.inventory[gear] or 0) > 0 and gear or ""
+		p.equippedGear = gear
 		local savedMastery = typeof(saved.masteryXP) == "table" and saved.masteryXP or nil
 		local legacy = typeof(saved.mastery) == "table" and saved.mastery or {}
 		for id in registry.Specs do
@@ -241,7 +240,7 @@ local function load(player, p)
 		p.loadState = "Session"
 		p.loadNote = "Data unavailable or active in another server. This session cannot save."
 		warn("[RIFTBOUND Progression] Profile acquisition unavailable; unsaved session for", player.Name)
-			task.spawn(abandonLease, p)
+		task.spawn(abandonLease, p)
 	end
 	p.pendingXP, p.pendingCoins, p.pendingKills = 0, 0, 0
 	p.loadResolved = true
@@ -278,8 +277,8 @@ function Progression.Initialize(player)
 	-- Never leave the entire interface at "LOADING" if DataStore calls stall.
 	-- We err on the side of preserving saved data: the fallback is playable,
 	-- session-only, and CANNOT save over the player's existing profile.
-	local function startUnsaved(reason)
-		if profiles[player] ~= p or p.loadResolved or p.closing then return end
+	local function startUnsaved(reason, force)
+		if profiles[player] ~= p or (p.loadResolved and not force) or p.closing then return end
 		p.loadResolved = true
 		p.canSave = false
 		p.loaded = true
@@ -297,7 +296,7 @@ function Progression.Initialize(player)
 		if not ok then
 			-- Errors during data migration or attribute publishing must not
 			-- strand the quest HUD. Still NEVER allow writes after failure.
-			startUnsaved("Profile initialization failed. Session data will not be saved.")
+			startUnsaved("Profile initialization failed. Session data will not be saved.", true)
 			task.spawn(abandonLease, p)
 			warn("[RIFTBOUND Progression] Initialization error:", err)
 		end
@@ -599,11 +598,12 @@ function Progression.Save(player, release)
 		version = 5,
 	}
 	-- Renew even clean profiles. Never reacquire ownership after a lost lease.
+	local toWrite = p.dirty and snapshot or nil
 	local success, result
 	for attempt = 1, 3 do
 		success, result = updateRecord(p.key, function(record)
 			return ProfileSession.Write(record, p.token, os.time(),
-				p.dirty and snapshot or nil, items.Items, release == true)
+				toWrite, items.Items, release == true)
 		end)
 		if success then break end
 		if attempt < 3 and p.leaseExpires > os.time() then task.wait(attempt) else break end
@@ -617,11 +617,13 @@ function Progression.Save(player, release)
 			p.canSave = false
 		else
 			p.leaseExpires = result._riftSession.expires
+			p.loadState = "Saved"
 			p.loadNote = "Save data connected."
 		end
 	elseif success or p.leaseExpires <= os.time() then
 		loseLease(player, p, "Save ownership lost or expired. Rejoin; this session cannot save.")
 	else
+		p.loadState = "Retrying"
 		p.loadNote = "Save temporarily failed. Retrying automatically while ownership is valid."
 		warn("[RIFTBOUND Progression] Save failed for", player.Name, result)
 	end

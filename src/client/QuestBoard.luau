@@ -169,6 +169,9 @@ function QuestBoard.Init(player, gui)
 			elseif mode == "Session" then
 				message.Text = "UNSAVED SESSION: quests work, but progress won't persist."
 				message.TextColor3 = Color3.fromRGB(255, 199, 148)
+			elseif mode == "Retrying" then
+				message.Text = "Save temporarily failed. Retrying automatically."
+				message.TextColor3 = Color3.fromRGB(255, 199, 148)
 			elseif mode == "Saved" then
 				message.Text = "Exploration objectives available. Progress saves automatically."
 				message.TextColor3 = colors.muted
