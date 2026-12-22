@@ -11,6 +11,7 @@ local config = require(ReplicatedStorage.Riftbound.Shared.AshleySimmonsSpec)
 local combat = require(ReplicatedStorage.Riftbound.Shared.CombatConfig)
 local shield = require(script.Parent.PillShield)
 local Hitbox = require(script.Parent.CombatHitbox)
+local CombatPolicy = require(script.Parent.CombatPolicy)
 local fx = ReplicatedStorage.Riftbound.Remotes.SpecFX
 local Moves = {}
 local states = {}
@@ -123,7 +124,7 @@ local function targets(center, radius, exclude)
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local root = model:FindFirstChild("HumanoidRootPart")
 			if humanoid and root and humanoid.Health > 0
-				and model:GetAttribute("RiftSafeZone") ~= true
+				and CombatPolicy.CanPlayerAffect(exclude, model)
 				and (root.Position - center).Magnitude <= radius + 2 then
 				table.insert(result, {model = model, humanoid = humanoid})
 			end

@@ -8,6 +8,7 @@ local rift = ReplicatedStorage:WaitForChild("Riftbound")
 local config = require(rift.Shared.CombatConfig)
 local worldCfg = require(rift.Shared.WorldConfig)
 local masteryCfg = require(rift.Shared.MasteryConfig)
+local CombatPolicy = require(script.CombatPolicy)
 -- CombatHitbox is normally Rojo-managed. If Studio has only partially
 -- synced an update, retain a basic server hitbox rather than crash combat.
 local hitboxModule = script:FindFirstChild("CombatHitbox")
@@ -41,7 +42,7 @@ if not Hitbox then
 				local hum = model and model:FindFirstChildOfClass("Humanoid")
 				local targetRoot = model and model:FindFirstChild("HumanoidRootPart")
 				if model and not seen[model] and hum and targetRoot
-					and hum.Health > 0 and model ~= character then
+					and hum.Health > 0 and CombatPolicy.CanPlayerAffect(character, model) then
 					seen[model] = true
 					table.insert(targets,{model=model,humanoid=hum,root=targetRoot})
 				end
@@ -118,7 +119,10 @@ if passiveModule and passiveModule:IsA("ModuleScript") then
 else
 	warn("[RIFTBOUND] Missing PillPassive module; base combat still active.")
 end
-local Shield = {Activate = function() return false end, Damage = function(_, hum, n) hum:TakeDamage(n) return n end, Clear = function() end, ResetPlayer = function() end}
+local Shield = {Activate = function() return false end, Damage = function(target, hum, n, attacker)
+	if not CombatPolicy.CanDamage(target, attacker) then return 0 end
+	hum:TakeDamage(n) return n
+end, Clear = function() end, ResetPlayer = function() end}
 local shieldModule = script:FindFirstChild("PillShield") or script:WaitForChild("PillShield", 3)
 if shieldModule then
 	local ok, loaded = pcall(require, shieldModule)
@@ -374,7 +378,7 @@ local function strike(player, character, entry, damage, combo, heavy, stunTime)
 	local target = entry.model
 	local hum = entry.humanoid
 	local targetRoot = entry.root
-	if not target.Parent or hum.Health <= 0 then return false end
+	if not target.Parent or hum.Health <= 0 or not CombatPolicy.CanPlayerAffect(character, target) then return false end
 	local attackerRoot = character:FindFirstChild("HumanoidRootPart")
 	if not attackerRoot then return false end
 	if guarded(target, targetRoot, attackerRoot) then

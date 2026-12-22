@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local cfg = require(ReplicatedStorage.Riftbound.Shared.AshleySimmonsSpec).Passive
 local fx = ReplicatedStorage.Riftbound.Remotes.SpecFX
+local CombatPolicy = require(script.Parent.CombatPolicy)
 local Passive = {}
 -- Apply passive damage through the same shield calculation as melee damage.
 local shieldModule = script.Parent:FindFirstChild("PillShield")
@@ -33,7 +34,7 @@ end
 function Passive.OnHit(player, target)
 	if player:GetAttribute("EquippedSpec") ~= "AshleySimmons" then return end
 	-- A player protected by Haven cannot be afflicted by offensive pills.
-	if target:GetAttribute("RiftSafeZone") == true then return end
+	if not CombatPolicy.CanPlayerAffect(player.Character, target) then return end
 	local humanoid = target:FindFirstChildOfClass("Humanoid")
 	local root = target:FindFirstChild("HumanoidRootPart")
 	if not humanoid or humanoid.Health <= 0 or not root then return end

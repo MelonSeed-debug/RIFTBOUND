@@ -3,7 +3,7 @@
 -- No client positions, damage values, or hit confirmations are accepted.
 -- A short swept arc avoids single-frame misses; each Model is returned once.
 local Workspace = game:GetService("Workspace")
-local Players = game:GetService("Players")
+local CombatPolicy = require(script.Parent.CombatPolicy)
 
 local Resolver = {}
 local DEGREE_OFFSETS = {-0.19, 0, 0.19}
@@ -27,12 +27,7 @@ local function characterOf(part)
 end
 
 local function safeTarget(attacker, victim)
-	if victim == attacker or victim:GetAttribute("RiftSafeZone") == true then return false end
-	if attacker:GetAttribute("RiftSafeZone") == true then
-		-- Dummy training on a protected ground still works. PvP does not.
-		return Players:GetPlayerFromCharacter(victim) == nil
-	end
-	return true
+	return CombatPolicy.CanPlayerAffect(attacker, victim)
 end
 
 function Resolver.Scan(attacker, attackerRoot, range, width, height, options)

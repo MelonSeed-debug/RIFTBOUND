@@ -9,6 +9,7 @@ local Debris = game:GetService("Debris")
 local config = require(ReplicatedStorage.Riftbound.Shared.VoidDiscipleSpec)
 local shield = require(script.Parent.PillShield)
 local Hitbox = require(script.Parent.CombatHitbox)
+local CombatPolicy = require(script.Parent.CombatPolicy)
 local fx = ReplicatedStorage.Riftbound.Remotes:WaitForChild("SpecFX")
 local Moves = {}
 
@@ -76,7 +77,7 @@ local function nearby(origin, radius, character, facing, minDot, maximumDistance
 			local humanoid = target:FindFirstChildOfClass("Humanoid")
 			local root = target:FindFirstChild("HumanoidRootPart")
 			if humanoid and root and humanoid.Health > 0
-				and target:GetAttribute("RiftSafeZone") ~= true then
+				and CombatPolicy.CanPlayerAffect(character, target) then
 				-- Each target needs a real Humanoid and a root near the radius center.
 				local delta = root.Position - origin
 				local withinRadius = delta.Magnitude <= radius + 1.5
@@ -125,7 +126,7 @@ end
 function Moves.OnHit(player, target)
 	if player:GetAttribute("EquippedSpec") ~= config.Id then return end
 	local hum = target and target:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return end
+	if not hum or hum.Health <= 0 or not CombatPolicy.CanPlayerAffect(player.Character, target) then return end
 	local old = marks[target]
 	local currentTime = timeNow()
 	local count = 1
