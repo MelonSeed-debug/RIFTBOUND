@@ -172,6 +172,7 @@ local function status(player, model, humanoid, effect, position, radius)
 		end
 	elseif effect == "Euphoria" then
 		-- A short-lived field refreshes the weakening status while enemies remain inside.
+		local caster = player.Character
 		local zoneEnd = now() + data.Duration
 		local zone = Instance.new("Part")
 		zone.Name = "FrenzyEuphoriaZone"
@@ -188,8 +189,9 @@ local function status(player, model, humanoid, effect, position, radius)
 		zone.Parent = Workspace
 		Debris:AddItem(zone, data.Duration + 0.1)
 		task.spawn(function()
-			while now() < zoneEnd and zone.Parent do
-				for _, victim in targets(position, radius, player.Character) do
+			while now() < zoneEnd and zone.Parent and caster and player.Character == caster
+				and player:GetAttribute("EquippedSpec") == config.Id do
+				for _, victim in targets(position, radius, caster) do
 					victim.model:SetAttribute("FrenzyEuphoriaEnds", math.min(zoneEnd, now() + 0.6))
 				end
 				task.wait(0.2)

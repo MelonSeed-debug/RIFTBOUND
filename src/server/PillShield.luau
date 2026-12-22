@@ -38,8 +38,8 @@ end
 
 function Shield.Damage(target, humanoid, amount, attacker)
 	if not humanoid or humanoid.Health <= 0 or amount <= 0 then return 0 end
-	-- Enforce PvE at the damage boundary, including GreatSwordMoves and
-	-- delayed projectiles. NPC-origin damage retains Haven protection.
+	-- Enforce safe zones at the damage boundary, including GreatSwordMoves
+	-- and delayed projectiles. NPC-origin damage retains Haven protection.
 	if not CombatPolicy.CanDamage(target, attacker) then return 0 end
 	local time = workspace:GetServerTimeNow()
 	-- Shared server damage calculation for Spec status effects.

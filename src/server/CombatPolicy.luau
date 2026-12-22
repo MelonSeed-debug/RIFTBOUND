@@ -1,13 +1,20 @@
 --!strict
--- PvE-first authority: player-origin attacks/status effects cannot target
--- another live player character. NPC damage and the practice dummy still work.
+-- Open-world PvP: both participants must be outside protected zones.
+-- NPCs and the practice dummy remain attackable even from Haven.
 local Players = game:GetService("Players")
-
+local Zones = require(script.Parent.SafeZoneService)
 local Policy = {}
 
 function Policy.CanPlayerAffect(attackerCharacter, target)
 	if not target or target == attackerCharacter then return false end
-	if Players:GetPlayerFromCharacter(target) ~= nil then return false end
+	local victimPlayer = Players:GetPlayerFromCharacter(target)
+	if victimPlayer then
+		-- An expired/detached caster cannot create new PvP hits.
+		if not attackerCharacter then return false end
+		local attackerPlayer = Players:GetPlayerFromCharacter(attackerCharacter)
+		if not attackerPlayer or attackerPlayer.Character ~= attackerCharacter then return false end
+		return not Zones.IsProtected(attackerCharacter) and not Zones.IsProtected(target)
+	end
 	return target:GetAttribute("RiftSafeZone") ~= true
 end
 
@@ -15,12 +22,14 @@ function Policy.CanDamage(target, attacker)
 	if not target then return false end
 	local victimPlayer = Players:GetPlayerFromCharacter(target)
 	if victimPlayer then
-		-- Every existing player-origin damage path passes its Player, including
-		-- delayed effects. Do not depend on a possibly missing attacker rig.
-		if attacker ~= nil then return false end
-		return target:GetAttribute("RiftSafeZone") ~= true
+		if attacker ~= nil then
+			return Policy.CanPlayerAffect(attacker.Character, target)
+		end
+		-- NPC-origin damage cannot penetrate a safe zone.
+		return not Zones.IsProtected(target)
 	end
-	return true
+	if attacker and attacker.Character == target then return false end
+	return target:GetAttribute("RiftSafeZone") ~= true
 end
 
 return Policy

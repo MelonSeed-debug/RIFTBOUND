@@ -9,6 +9,7 @@ local config = require(rift.Shared.CombatConfig)
 local worldCfg = require(rift.Shared.WorldConfig)
 local masteryCfg = require(rift.Shared.MasteryConfig)
 local CombatPolicy = require(script.CombatPolicy)
+local SafeZones = require(script.SafeZoneService)
 -- CombatHitbox is normally Rojo-managed. If Studio has only partially
 -- synced an update, retain a basic server hitbox rather than crash combat.
 local hitboxModule = script:FindFirstChild("CombatHitbox")
@@ -106,6 +107,8 @@ if not progressionStarted then
 	Players.PlayerAdded:Connect(reportOffline)
 	for _, player in Players:GetPlayers() do reportOffline(player) end
 end
+-- Track the baked map without invoking the disabled world generator.
+SafeZones.Start()
 -- Combat remains playable even when optional Spec files fail to sync or load.
 local PillPassive = {Reset = function() end, OnHit = function() end}
 local passiveModule = script:FindFirstChild("PillPassive") or script:WaitForChild("PillPassive", 3)

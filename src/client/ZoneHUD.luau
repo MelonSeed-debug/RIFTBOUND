@@ -76,13 +76,13 @@ function UI.Init(player, gui)
 	local function refresh()
 		local zoneId = player:GetAttribute("RiftZone") or "Haven"
 		local zone = zoneId == World.Hub.Id and World.Hub or World.ZoneById(zoneId)
-		local safe = zoneId == World.Hub.Id
-		title.Text = zone and zone.Name or "WILDERNESS"
+		local safe = zoneId == World.Hub.Id or zoneId == "Unknown"
+		title.Text = zone and zone.Name or (safe and "UNKNOWN REGION" or "WILDERNESS")
 		title.TextColor3 = safe and Color3.fromRGB(251,224,167)
 			or (zone and zone.Accent or Color3.fromRGB(226,226,226))
-		hint.Text = safe and "SAFE HAVEN  /  REST & PREPARE"
-			or (zone and ("RECOMMENDED LEVEL "..tostring(zone.RecommendedLevel).."+")
-				or "OPEN OVERWORLD  /  EXPLORE")
+		hint.Text = safe and "SAFE ZONE  /  PVP DISABLED"
+			or (zone and ("OPEN PVP  /  LEVEL "..tostring(zone.RecommendedLevel).."+")
+				or "OPEN OVERWORLD  /  PVP ENABLED")
 		serial += 1
 		local token = serial
 		banner.BackgroundTransparency = 0.17

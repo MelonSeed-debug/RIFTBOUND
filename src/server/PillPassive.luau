@@ -13,7 +13,7 @@ if shieldModule then shieldOK, Shield = pcall(require, shieldModule) end
 local function applyDamage(target, humanoid, amount, attacker)
 	if shieldOK and Shield then
 		Shield.Damage(target, humanoid, amount, attacker)
-	else
+	elseif CombatPolicy.CanDamage(target, attacker) then
 		humanoid:TakeDamage(amount)
 	end
 end

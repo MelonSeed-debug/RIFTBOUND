@@ -40,25 +40,96 @@ check(S.Acquire("corrupt","A",100)==nil, "corrupt record refused")
 check(S.Acquire({_riftSession={token="A"}},"B",100)==nil, "bad lease refused")
 local abandoned=S.Release(a,"A")
 check(abandoned._riftSession==nil and abandoned.coins==50, "abandon only clears lock")
-local players={}
-game={GetService=function(_,name) assert(name=="Players"); return {
-    GetPlayerFromCharacter=function(_,target) return players[target] end} end}
-local function character(safe)
-    return {GetAttribute=function(_,name) assert(name=="RiftSafeZone"); return safe end}
+-- Mock Roblox services and the real WorldConfig geometry. No live DataStore calls.
+local function vector(x,y,z)
+    return setmetatable({X=x,Y=y,Z=z}, {
+        __sub=function(a,b) return vector(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end,
+        __index=function(a,k) if k=="Magnitude" then return math.sqrt(a.X^2+a.Y^2+a.Z^2) end end
+    })
 end
-local P=dofile("src/server/CombatPolicy.luau")
-local player, other, safePlayer, npc, dummy, safeNPC=character(false), character(false), character(true), character(false), character(false), character(true)
-players[player],players[other],players[safePlayer]={},{},{}
-check(not P.CanPlayerAffect(player,other), "player hit filtered")
-check(not P.CanPlayerAffect(nil,other), "delayed effect filtered")
-check(not P.CanPlayerAffect(player,player), "self target filtered")
-check(P.CanPlayerAffect(player,npc), "NPC allowed")
-check(P.CanPlayerAffect(player,dummy), "dummy allowed")
-check(not P.CanPlayerAffect(player,safeNPC), "safe target filtered")
-check(not P.CanDamage(other,players[player]), "PvP blocked")
-check(not P.CanDamage(safePlayer,players[player]), "safe PvP blocked")
+Vector3={new=vector,zero=vector(0,0,0)}
+Color3={fromRGB=function(...)return {...}end}
+-- Normalize Luau's direct table iteration for the standalone Lua runner.
+local file=assert(io.open("src/shared/WorldConfig.luau","r"))
+local configSource=file:read("*a"); file:close()
+configSource=configSource:gsub("in World%.Zones do","in ipairs(World.Zones) do")
+local world=assert(load(configSource,"WorldConfig"))()
+local worldFolder={attrs={SpawnX=20,SpawnZ=-40}}
+function worldFolder:GetAttribute(k) return self.attrs[k] end
+local spawn={Position=vector(20,0,-40)}
+local workspaceService={}
+function workspaceService:FindFirstChild(name) assert(name==world.WorldName); return worldFolder end
+function workspaceService:FindFirstChildWhichIsA(name,recursive) assert(name=="SpawnLocation" and recursive); return spawn end
+function workspaceService:GetServerTimeNow() return 123 end
+local players={}
+local services={
+    Players={GetPlayerFromCharacter=function(_,target) return players[target] end},
+    Workspace=workspaceService,
+    ReplicatedStorage={Riftbound={Shared={WorldConfig={}}}}
+}
+game={GetService=function(_,name) return assert(services[name]) end}
+local function character(x,z,safe)
+    local root={Position=vector(x,5,z), IsA=function(_,name) return name=="BasePart" end}
+    local c={root=root, attrs={RiftSafeZone=safe}}
+    function c:GetAttribute(k) return self.attrs[k] end
+    function c:SetAttribute(k,v) self.attrs[k]=v end
+    function c:FindFirstChild(k) assert(k=="HumanoidRootPart"); return self.root end
+    return c
+end
+local function addPlayer(char)
+    local p={Character=char,attrs={}}
+    function p:GetAttribute(k) return self.attrs[k] end
+    function p:SetAttribute(k,v) self.attrs[k]=v end
+    players[char]=p
+    return p
+end
+local zones=assert(loadfile("src/server/SafeZoneService.luau","t",setmetatable({
+    require=function() return world end
+},{__index=_G})))()
+local P=assert(loadfile("src/server/CombatPolicy.luau","t",setmetatable({
+    script={Parent={SafeZoneService={}}}, require=function() return zones end
+},{__index=_G})))()
+local attacker,other,safePlayer,npc,dummy,safeNPC=character(180,-40,false),character(181,-40,false),
+    character(20,-40,false),character(182,-40,false),character(20,-40,false),character(20,-40,true)
+local aPlayer,bPlayer,sPlayer=addPlayer(attacker),addPlayer(other),addPlayer(safePlayer)
+check(zones.IsProtected(safePlayer), "Haven center protected even without flag")
+check(not zones.IsProtected(attacker), "outside Haven")
+local edge=character(20+122,-40,false)
+check(zones.IsProtected(edge), "Haven boundary inclusive")
+edge.root.Position=vector(20+122.01,5,-40)
+check(not zones.IsProtected(edge), "immediately outside Haven")
+zones.Update(sPlayer)
+check(safePlayer:GetAttribute("RiftSafeZone")==true and sPlayer:GetAttribute("RiftZone")=="Haven", "zone tracking for baked place")
+check(P.CanPlayerAffect(attacker,other), "open PvP hit")
+check(P.CanDamage(other,aPlayer), "open PvP damage")
+check(not P.CanDamage(safePlayer,aPlayer), "outside attacker cannot damage Haven player")
+check(not P.CanDamage(other,sPlayer), "Haven attacker cannot damage outside player")
+check(not P.CanPlayerAffect(safePlayer,other), "Haven attacker cannot apply hostile effects")
+check(not P.CanPlayerAffect(attacker,safePlayer), "Haven victim cannot receive hostile effects")
+check(not P.CanPlayerAffect(nil,other), "missing caster fails closed")
+check(not P.CanPlayerAffect(attacker,attacker), "self target filtered")
+check(not P.CanDamage(attacker,aPlayer), "self damage filtered")
+check(P.CanPlayerAffect(attacker,npc), "NPC allowed")
+check(P.CanPlayerAffect(safePlayer,dummy), "training dummy allowed even in Haven")
+check(not P.CanPlayerAffect(attacker,safeNPC), "protected NPC filtered")
 check(P.CanDamage(other,nil), "NPC damages player outside safe zone")
-check(not P.CanDamage(safePlayer,nil), "NPC blocked in safe zone")
-check(P.CanDamage(npc,players[player]), "player damages NPC")
-check(not P.CanDamage(nil,players[player]), "missing target refused")
+check(not P.CanDamage(safePlayer,nil), "NPC blocked in Haven")
+check(P.CanDamage(npc,aPlayer), "player damages NPC")
+check(P.CanDamage(dummy,sPlayer), "player in Haven damages practice dummy")
+check(not P.CanDamage(safeNPC,aPlayer), "protected NPC damage rejected")
+check(not P.CanDamage(nil,aPlayer), "missing target refused")
+other.root.Position=vector(20,5,-40)
+check(not P.CanDamage(other,aPlayer), "delayed hit blocked immediately after entering Haven, before tracker")
+other.root.Position=vector(181,5,-40)
+check(P.CanDamage(other,aPlayer), "PvP resumes once outside")
+aPlayer.Character=nil
+check(not P.CanDamage(other,aPlayer) and not P.CanPlayerAffect(attacker,other), "stale attacker refused")
+aPlayer.Character=attacker
+other.root=nil
+check(not P.CanDamage(other,aPlayer), "missing victim root fails closed")
+other.root= {Position=vector(181,5,-40),IsA=function()return true end}
+worldFolder=nil
+check(P.CanDamage(other,aPlayer), "spawn origin fallback")
+spawn=nil
+check(not P.CanDamage(other,aPlayer) and not P.CanDamage(other,nil), "missing map origin fails closed")
 print("PASS: "..n.." isolated policy checks")
