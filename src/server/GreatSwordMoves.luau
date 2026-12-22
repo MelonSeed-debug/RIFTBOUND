@@ -199,9 +199,14 @@ local function attach(character, forceFallback)
 	model.Parent = character
 	-- Retain source asset offsets (blade, particle attachments and guard).
 	-- Grip adjustment can be tuned in this one CFrame after Studio playtest.
-	local targetGrip = hand.CFrame
-		* CFrame.new(0, -0.47, -0.25)
-		* CFrame.Angles(math.rad(-90), 0, math.rad(90))
+	-- Shoulder carry: blade angled up and back over the right shoulder.
+	-- Orientation is locked to the character's body (root part) instead of the
+	-- arm, so the hold looks correct no matter what pose the arm is in.
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local baseRotation = root and root.CFrame.Rotation or hand.CFrame.Rotation
+	local targetGrip = CFrame.new(hand.Position)
+		* baseRotation
+		* CFrame.Angles(math.rad(124.5), math.rad(-10.5), math.rad(-180))
 	local originalPivot = model:GetPivot()
 	model:PivotTo(targetGrip * grip.CFrame:ToObjectSpace(originalPivot))
 	for _, part in model:GetDescendants() do

@@ -414,6 +414,68 @@ function Progression.AwardSkillUse(player, specId, key)
 	return true
 end
 
+-- Owner console hooks recovered from Studio. The console script also checks
+-- ownership; repeat the check here and reject mutations once a profile is closing.
+local function isOwnerConsolePlayer(player: Player): boolean
+	if game.CreatorType == Enum.CreatorType.User then
+		return player.UserId == game.CreatorId
+	end
+	local ok, rank = pcall(function()
+		return player:GetRankInGroup(game.CreatorId)
+	end)
+	return ok and rank == 255
+end
+function Progression.OwnerSetLevel(player: Player, level: number): (boolean, string)
+	if not isOwnerConsolePlayer(player) then return false, "Not authorized." end
+	local p = profiles[player]
+	if not p or p.closing or not p.loaded then return false, "Progress still loading." end
+	local clamped = cleanInteger(level, 1, cfg.MaxLevel, 1)
+	p.level = clamped
+	p.xp = 0
+	p.revision += 1
+	p.dirty = true
+	publish(player, p)
+	return true, "Level set to " .. clamped .. "."
+end
+
+function Progression.OwnerSetMastery(player: Player, specId: string, xp: number): (boolean, string)
+	if not isOwnerConsolePlayer(player) then return false, "Not authorized." end
+	local p = profiles[player]
+	if not p or p.closing or not p.loaded then return false, "Progress still loading." end
+	local spec = registry.Specs[specId]
+	if not spec then return false, "Unknown spec." end
+	local clamped = cleanInteger(xp, 0, masteryConfig.MaxMasteryXP, 0)
+	p.mastery[specId] = clamped
+	p.revision += 1
+	p.dirty = true
+	publish(player, p)
+	return true, spec.Name .. " mastery set to " .. clamped .. " XP."
+end
+
+function Progression.OwnerSetCoins(player: Player, amount: number): (boolean, string)
+	if not isOwnerConsolePlayer(player) then return false, "Not authorized." end
+	local p = profiles[player]
+	if not p or p.closing or not p.loaded then return false, "Progress still loading." end
+	p.coins = cleanInteger(amount, 0, 1000000000, 0)
+	p.revision += 1
+	p.dirty = true
+	publish(player, p)
+	return true, "Rift Coins set to " .. p.coins .. "."
+end
+
+function Progression.OwnerGrantSpec(player: Player, specId: string): (boolean, string)
+	if not isOwnerConsolePlayer(player) then return false, "Not authorized." end
+	local p = profiles[player]
+	if not p or p.closing or not p.loaded then return false, "Progress still loading." end
+	local spec = registry.Specs[specId]
+	if not spec then return false, "Unknown spec." end
+	p.specUnlocks[specId] = true
+	p.revision += 1
+	p.dirty = true
+	publish(player, p)
+	return true, spec.Name .. " unlocked."
+end
+
 function Progression.GrantItem(player, itemId, amount)
 	local p = profiles[player]
 	if not p or p.closing or not p.loaded then return false end
