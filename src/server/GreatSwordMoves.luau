@@ -173,6 +173,7 @@ local function attach(character, forceFallback)
 	if not model then return false, "Could not clone sword model." end
 	model.Name = "RIFTBOUND Equipped Sword"
 	local grip = model:FindFirstChild("Main",true)
+	local useCapturedGrip = source ~= nil and grip ~= nil and grip:IsA("BasePart")
 	if not grip or not grip:IsA("BasePart") then
 		warn("[RIFTBOUND Sword] Imported GreatSword has no Main grip. Using fallback.")
 		model:Destroy()
@@ -198,15 +199,25 @@ local function attach(character, forceFallback)
 	end
 	model.Parent = character
 	-- Retain source asset offsets (blade, particle attachments and guard).
-	-- Grip adjustment can be tuned in this one CFrame after Studio playtest.
-	-- Shoulder carry: blade angled up and back over the right shoulder.
-	-- Orientation is locked to the character's body (root part) instead of the
-	-- arm, so the hold looks correct no matter what pose the arm is in.
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local baseRotation = root and root.CFrame.Rotation or hand.CFrame.Rotation
-	local targetGrip = CFrame.new(hand.Position)
-		* baseRotation
-		* CFrame.Angles(math.rad(124.5), math.rad(-10.5), math.rad(-180))
+	-- Imported Abyssal Covenant: user-approved Studio shoulder-carry preview.
+	-- Captured as a hand-relative CFrame so equipping at different idle poses
+	-- does not change the initial weld alignment. Keep the temporary fallback
+	-- model on its prior placement; it has different geometry.
+	local targetGrip
+	if useCapturedGrip then
+		targetGrip = hand.CFrame * CFrame.new(
+			-0.426788330078125, -1.5861129760742188, -2.946868896484375,
+			0.9866665601730347, -0.11732592433691025, 0.11279743909835815,
+			0.03463754430413246, 0.8285544514656067, 0.5588361620903015,
+			-0.15902478992938995, -0.5474778413772583, 0.8215708136558533
+		)
+	else
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local baseRotation = root and root.CFrame.Rotation or hand.CFrame.Rotation
+		targetGrip = CFrame.new(hand.Position)
+			* baseRotation
+			* CFrame.Angles(math.rad(124.5), math.rad(-10.5), math.rad(-180))
+	end
 	local originalPivot = model:GetPivot()
 	model:PivotTo(targetGrip * grip.CFrame:ToObjectSpace(originalPivot))
 	for _, part in model:GetDescendants() do
