@@ -16,6 +16,7 @@ local items = require(ReplicatedStorage.Riftbound.Shared.ItemConfig)
 local masteryConfig = require(ReplicatedStorage.Riftbound.Shared.MasteryConfig)
 local lootRng = Random.new()
 local feedback = ReplicatedStorage.Riftbound.Remotes:FindFirstChild("ProgressionFX")
+local ProfileSession = require(script.Parent.ProfileSession)
 local Progression = {}
 local profiles = {}
 local started = false
@@ -119,19 +120,52 @@ local function applyReward(p, xp, coins, kills)
 	return levelUps
 end
 
-local function load(player, p)
-	local key = "Player_" .. tostring(player.UserId)
-	local success, result
-	if store then
-		success, result = pcall(function() return store:GetAsync(key) end)
-	else
-		success, result = false, "DataStore could not be created"
+local function updateRecord(key, transform)
+	return pcall(function()
+		return store:UpdateAsync(key, function(record, keyInfo)
+			local nextRecord = transform(record)
+			if not nextRecord then return nil end
+			-- Retain existing DataStore metadata and user-ID associations.
+			if keyInfo then
+				return nextRecord, keyInfo:GetUserIds(), keyInfo:GetMetadata()
+			end
+			return nextRecord
+		end)
+	end)
+end
+
+local function abandonLease(p)
+	if not store then return end
+	local ok = updateRecord(p.key, function(record)
+		return ProfileSession.Release(record, p.token)
+	end)
+	if not ok then
+		warn("[RIFTBOUND Progression] Abandoned lease will expire naturally.")
 	end
-	-- A slow GetAsync may return AFTER our watchdog started an unsaved
-	-- session. Never import those late values or permit an accidental save.
-	if profiles[player] ~= p or p.loadResolved then return end
-	if success then
-		local saved = typeof(result) == "table" and result or {}
+end
+
+local function load(player, p)
+	local success, result = false, nil
+	if store then
+		for attempt = 1, 3 do
+			if profiles[player] ~= p or p.loadResolved or p.closing then break end
+			success, result = updateRecord(p.key, function(record)
+				if profiles[player] ~= p or p.loadResolved or p.closing then return nil end
+				return ProfileSession.Acquire(record, p.token, os.time())
+			end)
+			if success and ProfileSession.Owns(result, p.token, os.time()) then break end
+			if attempt < 3 then task.wait(attempt * 2) end
+		end
+	end
+	-- A late or ambiguous acquisition must never restore or overwrite a
+	-- profile after the watchdog, disconnect, or shutdown has won the race.
+	if profiles[player] ~= p or p.loadResolved or p.closing then
+		abandonLease(p)
+		return
+	end
+	if success and ProfileSession.Owns(result, p.token, os.time()) then
+		p.leaseExpires = result._riftSession.expires
+		local saved = result
 		p.level = cleanInteger(saved.level, 1, cfg.MaxLevel, 1)
 		p.xp = cleanInteger(saved.xp, 0, 1000000000, 0)
 		p.coins = cleanInteger(saved.coins, 0, 1000000000, 0)
@@ -149,7 +183,8 @@ local function load(player, p)
 		for id in registry.Specs do
 			-- Preserve previous defeat-earned progression when migrating v4 saves.
 			-- New mastery points accumulate only from valid ability casts.
-			local xp = savedMastery and savedMastery[id] or ((legacy[id] or 0) * 2)
+			local legacyXP = cleanInteger(legacy[id], 0, masteryConfig.MaxMasteryXP, 0)
+			local xp = savedMastery and savedMastery[id] or (legacyXP * 2)
 			p.mastery[id] = cleanInteger(xp, 0, masteryConfig.MaxMasteryXP, 0)
 		end
 		p.abyssClears = cleanInteger(saved.abyssClears, 0, 999999, 0)
@@ -191,7 +226,7 @@ local function load(player, p)
 		else
 			p.xp = math.min(p.xp, cfg.XPToNext(p.level) - 1)
 		end
-		-- A player might defeat an NPC while GetAsync is still running.
+		-- A player might defeat an NPC while the profile acquisition is still running.
 		-- Reapply those rewards instead of overwriting them on load.
 		if p.pendingXP > 0 or p.pendingCoins > 0 or p.pendingKills > 0 then
 			applyReward(p, p.pendingXP, p.pendingCoins, p.pendingKills)
@@ -203,8 +238,9 @@ local function load(player, p)
 	else
 		p.canSave = false
 		p.loadState = "Session"
-		p.loadNote = "DataStore read failed. This session will not overwrite saved data."
-		warn("[RIFTBOUND Progression] DataStore read failed; session progress only for", player.Name, result)
+		p.loadNote = "Data unavailable or active in another server. This session cannot save."
+		warn("[RIFTBOUND Progression] Profile acquisition unavailable; unsaved session for", player.Name)
+			task.spawn(abandonLease, p)
 	end
 	p.pendingXP, p.pendingCoins, p.pendingKills = 0, 0, 0
 	p.loadResolved = true
@@ -223,7 +259,9 @@ function Progression.Initialize(player)
 		questActive = "", questCount = 0, questCompleted = {}, questPermits = {},
 		specUnlocks = {}, equippedSpec = registry.Default,
 		inventory = {}, equippedGear = "", mastery = {}, abyssClears = 0,
-		revision = 0, saving = false,
+		revision = 0, saving = false, closing = false,
+		key = "Player_" .. tostring(player.UserId),
+		token = HttpService:GenerateGUID(false), leaseExpires = 0,
 	}
 	profiles[player] = p
 	-- Only the server may signal completed exploration objectives. The
@@ -240,7 +278,7 @@ function Progression.Initialize(player)
 	-- We err on the side of preserving saved data: the fallback is playable,
 	-- session-only, and CANNOT save over the player's existing profile.
 	local function startUnsaved(reason)
-		if profiles[player] ~= p or p.loadResolved then return end
+		if profiles[player] ~= p or p.loadResolved or p.closing then return end
 		p.loadResolved = true
 		p.canSave = false
 		p.loaded = true
@@ -259,6 +297,7 @@ function Progression.Initialize(player)
 			-- Errors during data migration or attribute publishing must not
 			-- strand the quest HUD. Still NEVER allow writes after failure.
 			startUnsaved("Profile initialization failed. Session data will not be saved.")
+			task.spawn(abandonLease, p)
 			warn("[RIFTBOUND Progression] Initialization error:", err)
 		end
 	end)
@@ -271,7 +310,7 @@ end
 function Progression.AwardNPCDefeat(player, npcName)
 	local p = profiles[player]
 	local reward = cfg.Rewards[npcName]
-	if not p or not reward or not player.Parent then return false end
+	if not p or p.closing or not reward or not player.Parent then return false end
 	local xp, coins = reward.XP, reward.Coins
 	local levelsGained = applyReward(p, xp, coins, 1)
 	if p.loaded then
@@ -306,7 +345,7 @@ end
 -- quest completion and the Rift Initiate permit alongside XP and currency.
 function Progression.AcceptQuest(player, questId)
 	local p = profiles[player]
-	if not p or not p.loaded or typeof(questId) ~= "string" then return false, "Progress is still loading." end
+	if not p or p.closing or not p.loaded or typeof(questId) ~= "string" then return false, "Progress is still loading." end
 	local definition = questCfg.Quests[questId]
 	if not definition then return false, "Unknown quest." end
 	-- Flat-field prototype: repetitive open-world enemy contracts have been
@@ -341,7 +380,7 @@ end
 -- Only trusted server NPC prompt handlers may advance Talk:* objectives.
 function Progression.AdvanceObjective(player, objective)
 	local p = profiles[player]
-	if not p or not p.loaded or typeof(objective) ~= "string" then return false end
+	if not p or p.closing or not p.loaded or typeof(objective) ~= "string" then return false end
 	local definition = questCfg.Quests[p.questActive]
 	if not definition or definition.Target ~= objective or p.questCount >= definition.Count then return false end
 	p.questCount += 1
@@ -355,7 +394,7 @@ end
 -- client requests during cooldown cannot farm mastery.
 function Progression.AwardSkillUse(player, specId, key)
 	local p=profiles[player]
-	if not p or not p.loaded then return false end
+	if not p or p.closing or not p.loaded then return false end
 	if typeof(specId)~="string" or typeof(key)~="string" then return false end
 	if player:GetAttribute("EquippedSpec")~=specId or not registry.Specs[specId] then return false end
 	local amount=masteryConfig.XPPerCast[key]
@@ -377,7 +416,7 @@ end
 
 function Progression.GrantItem(player, itemId, amount)
 	local p = profiles[player]
-	if not p or not p.loaded then return false end
+	if not p or p.closing or not p.loaded then return false end
 	if not addItemToProfile(p,itemId,amount) then return false end
 	publish(player,p)
 	return true
@@ -386,7 +425,7 @@ end
 function Progression.BuyItem(player, itemId, shopId)
 	local p=profiles[player]
 	local info=typeof(itemId)=="string" and items.Items[itemId]
-	if not p or not p.loaded then return false,"Progress is loading." end
+	if not p or p.closing or not p.loaded then return false,"Progress is loading." end
 	if not info or info.Shop ~= shopId then return false,"Item not sold here." end
 	if p.level < (info.MinLevel or 1) then return false,"Requires level "..info.MinLevel.."." end
 	if p.coins < info.Price then return false,"Not enough Rift Coins." end
@@ -399,7 +438,7 @@ end
 function Progression.SellItem(player,itemId)
 	local p=profiles[player]
 	local info=typeof(itemId)=="string" and items.Items[itemId]
-	if not p or not p.loaded or not info then return false,"Unavailable." end
+	if not p or p.closing or not p.loaded or not info then return false,"Unavailable." end
 	if info.Kind ~= "Material" or not info.SellValue then return false,"Only materials can be sold." end
 	if (p.inventory[itemId] or 0)<1 then return false,"You do not have that item." end
 	p.inventory[itemId] -= 1
@@ -413,7 +452,7 @@ end
 
 function Progression.EquipGear(player,itemId)
 	local p=profiles[player]
-	if not p or not p.loaded then return false,"Progress is loading." end
+	if not p or p.closing or not p.loaded then return false,"Progress is loading." end
 	local info=typeof(itemId)=="string" and items.Items[itemId]
 	if itemId ~= "" and (not info or info.Kind ~= "Gear" or (p.inventory[itemId] or 0)<1) then
 		return false,"Gear is not owned."
@@ -429,7 +468,7 @@ end
 function Progression.UseItem(player,itemId)
 	local p=profiles[player]
 	local info=typeof(itemId)=="string" and items.Items[itemId]
-	if not p or not p.loaded then return false,"Progress is loading." end
+	if not p or p.closing or not p.loaded then return false,"Progress is loading." end
 	if not info or info.Kind~="Consumable" or (p.inventory[itemId] or 0)<1 then
 		return false,"Consumable not owned."
 	end
@@ -461,7 +500,7 @@ end
 
 function Progression.RecordAbyssClear(player)
 	local p=profiles[player]
-	if not p or not p.loaded then return false end
+	if not p or p.closing or not p.loaded then return false end
 	p.abyssClears=math.min(999999,p.abyssClears+1)
 	p.revision += 1
 	p.dirty = true
@@ -471,7 +510,7 @@ end
 
 function Progression.AbandonQuest(player)
 	local p = profiles[player]
-	if not p or not p.loaded or p.questActive == "" then return false, "No active quest." end
+	if not p or p.closing or not p.loaded or p.questActive == "" then return false, "No active quest." end
 	p.questActive = ""
 	p.questCount = 0
 	p.revision += 1
@@ -482,7 +521,7 @@ end
 
 function Progression.ClaimQuest(player)
 	local p = profiles[player]
-	if not p or not p.loaded then return false, "Progress is still loading." end
+	if not p or p.closing or not p.loaded then return false, "Progress is still loading." end
 	local id = p.questActive
 	local definition = questCfg.Quests[id]
 	if not definition or p.questCount < definition.Count then return false, "Quest objectives are incomplete." end
@@ -508,7 +547,7 @@ end
 -- persists alongside XP, coins, quest permits and earned Spec ownership.
 function Progression.RecordEquip(player, specId)
 	local p = profiles[player]
-	if not p or not p.loaded then return end
+	if not p or p.closing or not p.loaded then return end
 	if specId ~= registry.Default and (not registry.Specs[specId]
 		or not registry.Specs[specId].Ready or
 		(not registry.Specs[specId].StarterUnlocked and p.specUnlocks[specId] ~= true)) then
@@ -520,13 +559,28 @@ function Progression.RecordEquip(player, specId)
 	p.dirty = true
 end
 
-function Progression.Save(player)
+local function loseLease(player, p, note)
+	p.canSave = false
+	p.loadState = "Session"
+	p.loadNote = note
+	publish(player, p)
+end
+
+function Progression.Save(player, release)
 	local p = profiles[player]
-	if not p or not p.loaded or not p.canSave or not p.dirty or not store then return end
+	if not p then return false end
+	if release then p.closing = true end
+	if not p.loaded or not p.canSave or not store then return false end
+	if p.closing and not release then return false end
 	if p.saving then
+		if not release then return false end
 		local start = os.clock()
-		while p.saving and os.clock() - start < 8 do task.wait(0.1) end
-		if p.saving or not p.dirty then return end
+		while p.saving and p.canSave and os.clock() - start < 8 do task.wait(0.1) end
+		if p.saving or not p.canSave then return false end
+	end
+	if p.leaseExpires <= os.time() then
+		loseLease(player, p, "Save ownership expired. Rejoin to reconnect; this session cannot save.")
+		return false
 	end
 	p.saving = true
 	local revision = p.revision
@@ -551,17 +605,36 @@ function Progression.Save(player)
 		abyssClears = p.abyssClears,
 		version = 5,
 	}
-	local success, err = pcall(function()
-		store:UpdateAsync("Player_" .. tostring(player.UserId), function()
-			return snapshot
+	-- Renew even clean profiles. Never reacquire ownership after a lost lease.
+	local success, result
+	for attempt = 1, 3 do
+		success, result = updateRecord(p.key, function(record)
+			return ProfileSession.Write(record, p.token, os.time(),
+				p.dirty and snapshot or nil, items.Items, release == true)
 		end)
-	end)
-	if success then
+		if success then break end
+		if attempt < 3 and p.leaseExpires > os.time() then task.wait(attempt) else break end
+	end
+	local committed = success and type(result) == "table" and
+		(release == true and result._riftSession == nil
+			or ProfileSession.Owns(result, p.token, os.time()))
+	if committed then
 		p.dirty = p.revision ~= revision
+		if release then
+			p.canSave = false
+		else
+			p.leaseExpires = result._riftSession.expires
+			p.loadNote = "Save data connected."
+		end
+	elseif success or p.leaseExpires <= os.time() then
+		loseLease(player, p, "Save ownership lost or expired. Rejoin; this session cannot save.")
 	else
-		warn("[RIFTBOUND Progression] Save failed for", player.Name, err)
+		p.loadNote = "Save temporarily failed. Retrying automatically while ownership is valid."
+		warn("[RIFTBOUND Progression] Save failed for", player.Name, result)
 	end
 	p.saving = false
+	publish(player, p)
+	return committed
 end
 
 function Progression.Start()
@@ -570,7 +643,7 @@ function Progression.Start()
 	Players.PlayerAdded:Connect(Progression.Initialize)
 	for _, player in Players:GetPlayers() do Progression.Initialize(player) end
 	Players.PlayerRemoving:Connect(function(player)
-		Progression.Save(player)
+		Progression.Save(player, true)
 		profiles[player] = nil
 	end)
 	task.spawn(function()
@@ -578,7 +651,7 @@ function Progression.Start()
 			task.wait(90)
 			for _, player in Players:GetPlayers() do
 				local p = profiles[player]
-				if p and p.dirty and p.canSave then task.spawn(Progression.Save, player) end
+				if p and p.canSave and not p.closing then task.spawn(Progression.Save, player) end
 			end
 		end
 	end)
@@ -587,7 +660,7 @@ function Progression.Start()
 		for _, player in Players:GetPlayers() do
 			pending += 1
 			task.spawn(function()
-				Progression.Save(player)
+				Progression.Save(player, true)
 				pending -= 1
 			end)
 		end
