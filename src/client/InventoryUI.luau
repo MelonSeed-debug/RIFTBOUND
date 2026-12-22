@@ -37,7 +37,7 @@ function InventoryUI.Init(player,gui)
 
 	local coins=Deco.Text(panel,"Coins","RIFT COINS  0",
 		UDim2.fromOffset(20,51),UDim2.new(1,-40,0,22),14,true)
-	local gear=Deco.Text(panel,"Gear","EQUIPPED GEAR: NONE",
+	local gear=Deco.Text(panel,"Gear","LEGACY EQUIPMENT: RETAINED / DISABLED",
 		UDim2.fromOffset(20,75),UDim2.new(1,-40,0,21),12,false)
 	local menu={}
 	local modes={"Inventory","Buy","Sell"}
@@ -105,7 +105,7 @@ function InventoryUI.Init(player,gui)
 		local name=Deco.Text(card,"ItemName",def.Name,
 			UDim2.fromOffset(58,8),UDim2.new(1,-177,0,22),15,true)
 		name.TextColor3=Deco.PaleGold
-		local description=Deco.Text(card,"Details",def.Description,
+		local description=Deco.Text(card,"Details",def.Kind=="Gear" and "Archived equipment. Retained in your inventory; no damage bonus." or def.Description,
 			UDim2.fromOffset(58,32),UDim2.new(1,-174,0,47),11,false)
 		description.TextColor3=Deco.Muted
 
@@ -122,9 +122,8 @@ function InventoryUI.Init(player,gui)
 			caption="USE  x"..tostring(qty)
 			act=function()send("Use",itemId)end
 		elseif def.Kind=="Gear" then
-			local equipped=player:GetAttribute("EquippedGear")==itemId
-			caption=equipped and "UNEQUIP" or "EQUIP"
-			act=function()send("Equip",equipped and "" or itemId)end
+			caption="ARCHIVED x"..tostring(qty)
+			disabled=true
 		else
 			caption="x"..tostring(qty)
 			disabled=true
@@ -144,8 +143,7 @@ function InventoryUI.Init(player,gui)
 		end
 		local bag=readBag()
 		coins.Text="RIFT COINS  "..tostring(player:GetAttribute("RiftCoins") or 0)
-		local equipped=player:GetAttribute("EquippedGear") or ""
-		gear.Text="GEAR: "..(Items.Items[equipped] and Items.Items[equipped].Name or "NONE")
+		gear.Text="LEGACY EQUIPMENT: RETAINED / DISABLED"
 		for mode,b in menu do
 			b.BackgroundColor3=mode==currentMode and Deco.Bronze or Deco.Slate
 			b.Active=mode=="Inventory" or currentShop~=nil
@@ -156,7 +154,7 @@ function InventoryUI.Init(player,gui)
 			local def=Items.Items[id]
 			local owns=(bag[id] or 0)>0
 			local listed= currentMode=="Inventory" and owns
-				or currentMode=="Buy" and def.Shop==currentShop
+				or currentMode=="Buy" and def.Shop==currentShop and def.Kind~="Gear"
 				or currentMode=="Sell" and owns and def.Kind=="Material"
 			if listed then count+=1 addRow(id,count,bag) end
 		end
@@ -173,7 +171,7 @@ function InventoryUI.Init(player,gui)
 	end
 	local function selectMode(mode)
 		if mode~="Inventory" and not currentShop then
-			info.Text="Talk to Dr. Liora or the Gilded Broker in Haven."
+			info.Text="Visit an available consumable merchant."
 			return
 		end
 		currentMode=mode

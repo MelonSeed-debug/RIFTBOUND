@@ -3,7 +3,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local cfg = require(ReplicatedStorage.Riftbound.Shared.AshleySimmonsSpec).Abilities.Z
-local Items = require(ReplicatedStorage.Riftbound.Shared.ItemConfig)
 local Shield = {}
 local cooldowns = setmetatable({}, {__mode="k"})
 local generations = setmetatable({}, {__mode="k"})
@@ -48,10 +47,7 @@ function Shield.Damage(target, humanoid, amount, attacker)
 	-- Shared server damage calculation for Spec status effects.
 	local attackerCharacter = attacker and attacker.Character
 	if attackerCharacter then
-		-- Equipped gear and shop consumables enhance the existing damage path.
-		local ownedGear = attacker:GetAttribute("EquippedGear")
-		local gear = typeof(ownedGear) == "string" and Items.Items[ownedGear]
-		if gear and gear.Kind == "Gear" then amount *= gear.Multiplier end
+		-- Legacy gear is archived. Consumable effects remain supported.
 		if (attackerCharacter:GetAttribute("RiftDamageBuffEnds") or 0) > time then
 			amount *= math.clamp(attackerCharacter:GetAttribute("RiftDamageBuffMultiplier") or 1,1,1.3)
 		end

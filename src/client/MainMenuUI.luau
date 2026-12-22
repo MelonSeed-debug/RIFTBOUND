@@ -11,7 +11,7 @@ local Menu={}
 local SECTIONS={
 	{title="SPECS",tagline="Equip your fighting style",kind="panel",target="SpecSelection",symbol="S"},
 	{title="QUESTS",tagline="Contracts and story missions",kind="panel",target="QuestJournal",symbol="Q"},
-	{title="INVENTORY",tagline="Gear, potions and materials",kind="panel",target="DecoInventory",symbol="I"},
+	{title="INVENTORY",tagline="Consumables and retained items",kind="panel",target="DecoInventory",symbol="I"},
 	{title="CHARACTER",tagline="Level, coins and dungeon clears",kind="detail",target="Character",symbol="C"},
 	{title="MASTERY",tagline="Skill XP and ability unlocks",kind="detail",target="Mastery",symbol="M"},
 	{title="DUNGEONS",tagline="Abyss Citadel and its rewards",kind="detail",target="Dungeons",symbol="D"},

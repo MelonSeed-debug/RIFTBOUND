@@ -47,6 +47,7 @@ end
 local feedback
 
 function Economy.OpenShop(player,shopId)
+	if shopId == "Gear" then return false,"Equipment progression is disabled." end
 	if not ItemConfig.Shops[shopId] then return false,"Unknown merchant." end
 	if not nearMerchant(player,shopId) then return false,"Approach the merchant first." end
 	if player:GetAttribute("ProgressLoaded")~=true then return false,"Progress is still loading." end
@@ -95,7 +96,7 @@ function Economy.Start()
 		lastCall[player]=nil
 		sessions[player]=nil
 	end)
-	print("[RIFTBOUND Economy] Apothecary, gear, inventory and consumables ready.")
+	print("[RIFTBOUND Economy] Inventory and consumables ready; equipment progression disabled.")
 end
 
 return Economy

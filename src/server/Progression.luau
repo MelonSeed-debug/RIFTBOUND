@@ -64,13 +64,14 @@ local function publish(player, p)
 		player:SetAttribute("SpecMasteryLevel_" .. id, masteryConfig.LevelForXP(total))
 	end
 	player:SetAttribute("RiftInventoryJSON", HttpService:JSONEncode(p.inventory))
-	player:SetAttribute("EquippedGear", p.equippedGear)
+	-- Keep legacy equippedGear in the saved profile, but never activate it.
+	player:SetAttribute("EquippedGear", "")
 	player:SetAttribute("AbyssClears", p.abyssClears)
 end
 
 -- Inventory is capped by distinct stacks and per-stack quantity to keep saves small.
 local function addItemToProfile(p, itemId, amount)
-	if not items.Items[itemId] then return false end
+	if not items.Items[itemId] or items.Items[itemId].Kind == "Gear" then return false end
 	amount = cleanInteger(amount, 1, items.MaxStack, 1)
 	local existing = p.inventory[itemId] or 0
 	local size = 0
@@ -427,6 +428,7 @@ function Progression.BuyItem(player, itemId, shopId)
 	local info=typeof(itemId)=="string" and items.Items[itemId]
 	if not p or p.closing or not p.loaded then return false,"Progress is loading." end
 	if not info or info.Shop ~= shopId then return false,"Item not sold here." end
+	if info.Kind == "Gear" then return false,"Equipment progression is disabled." end
 	if p.level < (info.MinLevel or 1) then return false,"Requires level "..info.MinLevel.."." end
 	if p.coins < info.Price then return false,"Not enough Rift Coins." end
 	if not addItemToProfile(p,itemId,1) then return false,"Inventory full or stack at 99." end
@@ -450,19 +452,10 @@ function Progression.SellItem(player,itemId)
 	return true,"Sold "..info.Name.." for "..info.SellValue.." Rift Coins."
 end
 
-function Progression.EquipGear(player,itemId)
-	local p=profiles[player]
-	if not p or p.closing or not p.loaded then return false,"Progress is loading." end
-	local info=typeof(itemId)=="string" and items.Items[itemId]
-	if itemId ~= "" and (not info or info.Kind ~= "Gear" or (p.inventory[itemId] or 0)<1) then
-		return false,"Gear is not owned."
-	end
-	if itemId ~= "" and p.level < (info.MinLevel or 1) then return false,"Level too low." end
-	p.equippedGear=itemId
-	p.revision += 1
-	p.dirty = true
-	publish(player,p)
-	return true,itemId=="" and "Unequipped gear." or ("Equipped "..info.Name..".")
+function Progression.EquipGear(_player, _itemId)
+	-- Compatibility endpoint: legacy gear and equippedGear values remain
+	-- in the profile, but neither new equips nor bonuses are allowed.
+	return false, "Equipment progression is disabled; existing items are retained."
 end
 
 function Progression.UseItem(player,itemId)
